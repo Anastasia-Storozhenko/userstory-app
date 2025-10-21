@@ -1,0 +1,57 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  # --- 1. Database Service (MariaDB) ---
+  database:
+    image: mariadb:10.6
+    container_name: database-db
+    restart: always
+    environment:
+      # Variables from .secrets (assuming they are passed to Docker Compose)
+      MARIADB_ROOT_PASSWORD: ${DB_PASS}
+      MARIADB_DATABASE: userstory
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASS}
+      MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "true"
+    volumes:
+      # Saving MariaDB data
+      - db_data:/var/lib/mysql
+      # Initializing the schema (your task: create the init_db.sql file)
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+
+  # --- 2. Backend Service (Spring Boot) ---
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile # Refer to our Dockerfile
+    container_name: backend-app
+    restart: always
+    environment:
+      # Passing database connection parameters via Spring system properties
+      # Important: Use the service name 'database' as the host!
+      SPRING_DATASOURCE_URL: jdbc:mariadb://database:3306/userstory
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASS}
+      SERVER_PORT: 8080 # Internal port
+    ports:
+      # Can open a port if you need direct communication, but Nginx will do without it
+      - "8081:8080" 
+    depends_on:
+      - database # We run it only after the database is running
+
+  # --- 3. Frontend Service (Nginx + React/Static) ---
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile # Refer to our Dockerfile
+    container_name: frontend-web
+    restart: always
+    ports:
+      # Open external port 8080 on the host to see the frontend
+      - "8080:80"
+    depends_on:
+      - backend # Launch after the backend (although for statics this is not strictly necessary)
+
+volumes:
+  db_data:
